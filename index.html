@@ -15,11 +15,27 @@
   #hud .yds { font-size: 40px; font-weight: 800; line-height: 1.05; }
   #hud .sub { font-size: 12px; color: #cfe8d6; }
   #hud .pl { color: #ffd400; font-weight: 700; font-size: 15px; margin-top: 2px; }
+  #nav {
+    position: absolute; bottom: 24px; left: 0; right: 0; z-index: 5;
+    display: flex; justify-content: center; gap: 12px;
+    font-family: -apple-system, system-ui, sans-serif;
+  }
+  #nav button {
+    background: rgba(0,0,0,0.62); color: #fff; border: 0; font-weight: 700;
+    font-size: 16px; padding: 12px 22px; border-radius: 22px;
+  }
+  #elev {
+    position: absolute; bottom: 78px; left: 0; right: 0; z-index: 5; text-align: center;
+    font-family: -apple-system, system-ui, sans-serif; color: #ffd400; font-weight: 700;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+  }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="hud"><div class="hole" id="h-hole"></div><div class="yds" id="h-yds"></div><div class="sub">yards to center</div><div class="pl" id="h-pl"></div></div>
+<div id="elev"></div>
+<div id="nav"><button id="prev">‹ Prev</button><button id="next">Next ›</button></div>
 <script type="module">
 import * as maplibregl from "./maplibre/maplibre-gl.mjs";
 
@@ -74,8 +90,27 @@ map.on("load", () => {
   document.getElementById("h-pl").textContent = `${Math.round(f)} front · ${Math.round(b)} back`;
 });
 
-// Allow the app to change hole without reloading.
-window.setHole = (n) => { location.search = "?hole=" + n; };
+// Elevation readout, queried straight from the terrain mesh once it's loaded.
+function updateElevation() {
+  try {
+    const te = map.queryTerrainElevation(hole.tee);
+    const ge = map.queryTerrainElevation(hole.green);
+    if (te == null || ge == null) return false;
+    const dFt = (ge - te) * 3.28084;
+    const el = document.getElementById("elev");
+    const mag = Math.abs(Math.round(dFt));
+    el.textContent = mag < 3 ? "level to green"
+      : dFt > 0 ? `↑ ${mag} ft uphill to green` : `↓ ${mag} ft downhill to green`;
+    return true;
+  } catch { return false; }
+}
+map.on("idle", () => { updateElevation(); });
+
+// Hole navigation (reloads with the new hole).
+const n = course.holes.length;
+document.getElementById("prev").onclick = () => { location.search = "?hole=" + (((HOLE - 2 + n) % n) + 1); };
+document.getElementById("next").onclick = () => { location.search = "?hole=" + ((HOLE % n) + 1); };
+window.setHole = (h) => { location.search = "?hole=" + h; };
 </script>
 </body>
 </html>
