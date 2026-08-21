@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<link href="./maplibre/maplibre-gl.css" rel="stylesheet" />
+<style>
+  html, body, #map { margin: 0; height: 100%; width: 100%; background: #cfe4f5; overflow: hidden; }
+  #hud {
+    position: absolute; top: 12px; left: 12px; z-index: 5;
+    font-family: -apple-system, system-ui, sans-serif; color: #fff;
+    background: rgba(0,0,0,0.6); padding: 10px 14px; border-radius: 12px;
+  }
+  #hud .hole { font-size: 15px; font-weight: 700; }
+  #hud .yds { font-size: 40px; font-weight: 800; line-height: 1.05; }
+  #hud .sub { font-size: 12px; color: #cfe8d6; }
+  #hud .pl { color: #ffd400; font-weight: 700; font-size: 15px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="hud"><div class="hole" id="h-hole"></div><div class="yds" id="h-yds"></div><div class="sub">yards to center</div><div class="pl" id="h-pl"></div></div>
+<script type="module">
+import * as maplibregl from "./maplibre/maplibre-gl.mjs";
+
+const BASE = location.origin + location.pathname.replace(/\/[^/]*$/, "");
+const course = await (await fetch("./course.json")).json();
+const Q = new URLSearchParams(location.search);
+const HOLE = +(Q.get("hole") || 1);
+const hole = course.holes.find(h => h.number === HOLE) || course.holes[0];
+
+const R = 6371008.8, rad = x => x*Math.PI/180, deg = x => x*180/Math.PI;
+const yd = (a,b) => { const dLat=rad(b[1]-a[1]),dLon=rad(b[0]-a[0]),la1=rad(a[1]),la2=rad(b[1]);
+  const q=Math.sin(dLat/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dLon/2)**2; return 2*R*Math.asin(Math.sqrt(q))*1.09361; };
+const bearing = (a,b) => { const y=Math.sin(rad(b[0]-a[0]))*Math.cos(rad(b[1]));
+  const x=Math.cos(rad(a[1]))*Math.sin(rad(b[1]))-Math.sin(rad(a[1]))*Math.cos(rad(b[1]))*Math.cos(rad(b[0]-a[0]));
+  return (deg(Math.atan2(y,x))+360)%360; };
+const mid = (a,b) => [(a[0]+b[0])/2,(a[1]+b[1])/2];
+
+const map = new maplibregl.Map({
+  container: "map",
+  center: mid(hole.tee, hole.green),
+  zoom: 15.6, pitch: 76, bearing: bearing(hole.tee, hole.green),
+  maxPitch: 85, attributionControl: false,
+  style: {
+    version: 8,
+    sources: {
+      aerial: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, maxzoom: 19 },
+      dem: { type: "raster-dem", tiles: [BASE + "/tiles/{z}/{x}/{y}.png"], tileSize: 256, encoding: "terrarium", maxzoom: 17 },
+    },
+    layers: [
+      { id: "aerial", type: "raster", source: "aerial" },
+      { id: "hills", type: "hillshade", source: "dem", paint: { "hillshade-exaggeration": 0.45 } },
+    ],
+    terrain: { source: "dem", exaggeration: 1.6 },
+    sky: { "sky-color": "#8fc7ff", "horizon-color": "#dff0ff", "fog-color": "#eef6ff", "fog-ground-blend": 0.5, "sky-horizon-blend": 0.7 },
+  },
+});
+
+function src(id, geom) { map.addSource(id, { type: "geojson", data: { type: "Feature", geometry: geom } }); }
+map.on("load", () => {
+  src("green", { type: "Polygon", coordinates: [hole.greenRing] });
+  map.addLayer({ id: "green", type: "fill", source: "green", paint: { "fill-color": "#37c26a", "fill-opacity": 0.5 } });
+  src("holeline", { type: "LineString", coordinates: hole.line });
+  map.addLayer({ id: "holeline", type: "line", source: "holeline", paint: { "line-color": "#fff", "line-width": 3, "line-dasharray": [2,2] } });
+  src("tee", { type: "Point", coordinates: hole.tee });
+  map.addLayer({ id: "tee", type: "circle", source: "tee", paint: { "circle-radius": 7, "circle-color": "#1e88e5", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  src("pin", { type: "Point", coordinates: hole.green });
+  map.addLayer({ id: "pin", type: "circle", source: "pin", paint: { "circle-radius": 6, "circle-color": "#e53935", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+
+  document.getElementById("h-hole").textContent = `${course.name.split(",")[0]} · Hole ${hole.number} · Par ${hole.par}`;
+  document.getElementById("h-yds").textContent = `${Math.round(yd(hole.tee, hole.green))}`;
+  let f=Infinity,b=-Infinity; hole.greenRing.forEach(p=>{const v=yd(hole.tee,p); f=Math.min(f,v); b=Math.max(b,v);});
+  document.getElementById("h-pl").textContent = `${Math.round(f)} front · ${Math.round(b)} back`;
+});
+
+// Allow the app to change hole without reloading.
+window.setHole = (n) => { location.search = "?hole=" + n; };
+</script>
+</body>
+</html>
